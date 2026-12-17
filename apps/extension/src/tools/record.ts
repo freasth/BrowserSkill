@@ -163,6 +163,7 @@ function isContentScriptRestrictedUrl(url: string | undefined): boolean {
   return (
     lower === "about:blank" ||
     lower.startsWith("about:") ||
+    lower.startsWith("data:") ||
     lower.startsWith("chrome://") ||
     lower.startsWith("chrome-extension://") ||
     lower.startsWith("edge://") ||

@@ -1,4 +1,5 @@
 import { injectCooperationAllFrames } from "@/lib/runtime-content-scripts";
+import { isAgentWindowHomeUrl } from "@/session-manager/agent-window";
 import {
   isAgentControlledTab,
   type SessionContext,
@@ -201,8 +202,8 @@ const PREPARATION_METHODS = new Set([
 function isInitialBlank(tab: { url?: string; pendingUrl?: string }): boolean {
   // Chrome can report the agent-created blank page before its initial load commits.
   return (
-    (tab.url || tab.pendingUrl) === "about:blank" &&
-    (!tab.pendingUrl || tab.pendingUrl === "about:blank")
+    isAgentWindowHomeUrl(tab.url || tab.pendingUrl) &&
+    (!tab.pendingUrl || isAgentWindowHomeUrl(tab.pendingUrl))
   );
 }
 
@@ -232,6 +233,7 @@ function normalizeInitialTabUrl(raw: string | undefined): string | undefined {
 }
 
 function isUnobservableInitialTab(tab: { url?: string; pendingUrl?: string }): boolean {
+  if (isInitialBlank(tab)) return true;
   const current = normalizeInitialTabUrl(tab.url || tab.pendingUrl);
   if (!current || !UNOBSERVABLE_INITIAL_TAB_URLS.has(current)) return false;
   if (!tab.pendingUrl) return true;

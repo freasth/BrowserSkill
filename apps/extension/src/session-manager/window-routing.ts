@@ -1,3 +1,4 @@
+import { isAgentWindowHomeUrl } from "./agent-window";
 import { isAgentControlledTab, type SessionContext, type SessionManager } from "./manager";
 import { hasPendingTabCreation, waitForTabCreation } from "./tab-creation";
 
@@ -54,7 +55,7 @@ function isUserNewTab(tab: TabArrival): boolean {
 function isRealDestinationUrl(rawUrl: string | undefined): boolean {
   const trimmed = rawUrl?.trim();
   if (!trimmed) return false;
-  return trimmed.toLowerCase() !== "about:blank";
+  return !isAgentWindowHomeUrl(trimmed);
 }
 
 function hasNonBootstrapUrl(tab: TabArrival): boolean {

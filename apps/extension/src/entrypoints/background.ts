@@ -53,6 +53,7 @@ import {
 import { captureTaskPreview, focusTask } from "@/lib/task-preview";
 import { attachUiChannel } from "@/lib/ui-channel";
 import { attachLongScreenshot } from "@/long-screenshot/background";
+import { isAgentWindowHomeUrl } from "@/session-manager/agent-window";
 import { createDisconnectCleanup } from "@/session-manager/disconnect-cleanup";
 import { attachSessionEventHandler } from "@/session-manager/event-handler";
 import {
@@ -314,7 +315,7 @@ export default defineBackground(() => {
         const tab = await chrome.tabs.get(tabId);
         if (
           !recordingId ||
-          tab.url === "about:blank" ||
+          isAgentWindowHomeUrl(tab.url) ||
           (error instanceof Error && error.message.includes("Receiving end does not exist"))
         )
           return {};

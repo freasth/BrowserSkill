@@ -1,5 +1,5 @@
 import { toRootFrameHandle } from "@/browser-driver/frame-handles";
-import { AGENT_WINDOW_HOME } from "@/session-manager/agent-window";
+import { AGENT_WINDOW_HOME, isAgentWindowHomeUrl } from "@/session-manager/agent-window";
 import type { SessionContext } from "@/session-manager/manager";
 import { beginTabCreation } from "@/session-manager/tab-creation";
 import type { RpcError } from "@/transport/types";
@@ -226,7 +226,7 @@ async function temporarilyUnselectInputTab(
       tab.id !== tabId &&
       ctx.agentCreatedTabs.has(tab.id) &&
       !(ctx.temporaryInputTabs?.has(tab.id) ?? false) &&
-      tab.url === AGENT_WINDOW_HOME &&
+      isAgentWindowHomeUrl(tab.url) &&
       !tab.pendingUrl,
   );
   let alternateId = home?.id;

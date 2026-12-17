@@ -58,13 +58,16 @@ vi.mock("@/lib/recording/frame-coordinator");
 vi.mock("@/long-screenshot/background");
 vi.mock("@/session-manager/event-handler");
 vi.mock("@/session-manager/window-routing");
-vi.mock("@/session-manager/agent-window", () => ({
-  AGENT_WINDOW_HOME: "about:blank",
-  chromeAgentWindowApi: {
-    create: async () => ({ windowId: 10, initialTabIds: [10] }),
-    ensureActiveTab: async () => 10,
-  },
-}));
+vi.mock("@/session-manager/agent-window", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/session-manager/agent-window")>();
+  return {
+    ...actual,
+    chromeAgentWindowApi: {
+      create: async () => ({ windowId: 10, initialTabIds: [10] }),
+      ensureActiveTab: async () => 10,
+    },
+  };
+});
 vi.mock("@/tools/borrow-confirmation");
 vi.mock("@/tools/dispatcher");
 vi.mock("@/tools/human-loop");

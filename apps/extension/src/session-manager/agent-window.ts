@@ -45,6 +45,22 @@ export interface AgentWindowCreateOptions {
 /** Initial tab URL for every new session's Agent Window. */
 export const AGENT_WINDOW_HOME = "about:blank";
 
+/**
+ * Unique title token embedded in unfocused Linux Agent Windows so Wayland
+ * compositors (such as KDE KWin Window Rules) can match newly mapped Agent
+ * Windows by title without affecting regular browser windows. Present in both
+ * the raw URL and parsed `<title>` so matching is race-free on first map.
+ */
+export const LINUX_AGENT_WINDOW_TITLE_MARKER = "BSK-AGENT-WINDOW";
+export const LINUX_AGENT_WINDOW_HOME = `data:text/html,<title>${LINUX_AGENT_WINDOW_TITLE_MARKER}</title>`;
+
+/** Return whether `url` is an internal Agent Window bootstrap blank page. */
+export function isAgentWindowHomeUrl(url: string | undefined): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  return trimmed.toLowerCase() === AGENT_WINDOW_HOME || trimmed === LINUX_AGENT_WINDOW_HOME;
+}
+
 async function isLinuxPlatform(): Promise<boolean> {
   if (typeof chrome === "undefined" || typeof chrome.runtime?.getPlatformInfo !== "function") {
     return false;
@@ -64,6 +80,9 @@ export const chromeAgentWindowApi: AgentWindowApi = {
     const minimized = !focused && Boolean(opts.minimized);
     const incognito = opts.incognito ?? false;
     const size = opts.size ? { width: opts.size.width, height: opts.size.height } : {};
+    const isLinux = await isLinuxPlatform();
+    const initialUrl =
+      !focused && isLinux && url === AGENT_WINDOW_HOME ? LINUX_AGENT_WINDOW_HOME : url;
     // On Linux/X11, `chrome.windows.create({ focused: false, url })` runs `Navigate()`
     // on an empty window (`kShowWindow` -> `X11Window::Show(false)`) before reaching
     // `ShowInactive()`, stealing X11 focus. Moving a pre-created inactive tab via
@@ -73,7 +92,7 @@ export const chromeAgentWindowApi: AgentWindowApi = {
       !focused &&
       typeof chrome.windows.getAll === "function" &&
       typeof chrome.tabs?.create === "function" &&
-      (await isLinuxPlatform())
+      isLinux
     ) {
       const windows = await chrome.windows.getAll({ windowTypes: ["normal"] }).catch(() => []);
       const candidates = windows.filter(
@@ -85,7 +104,7 @@ export const chromeAgentWindowApi: AgentWindowApi = {
       const donor = candidates.find((w) => w.focused) ?? candidates[0];
       if (typeof donor?.id === "number") {
         const seeded = await chrome.tabs
-          .create({ windowId: donor.id, url, active: false })
+          .create({ windowId: donor.id, url: initialUrl, active: false })
           .catch(() => undefined);
         if (typeof seeded?.id === "number") seedTabId = seeded.id;
       }
@@ -100,7 +119,7 @@ export const chromeAgentWindowApi: AgentWindowApi = {
         focused,
         ...(minimized && !opts.size ? { state: "minimized" } : {}),
         incognito,
-        ...(seedTabId !== undefined ? { tabId: seedTabId } : { url }),
+        ...(seedTabId !== undefined ? { tabId: seedTabId } : { url: initialUrl }),
         ...size,
       });
       if (typeof win?.id !== "number") {
@@ -112,7 +131,15 @@ export const chromeAgentWindowApi: AgentWindowApi = {
       }
       throw err;
     }
-    if (minimized && opts.size && typeof chrome.windows.update === "function") {
+    // Wayland/xdg-shell ignores initial minimized state on `windows.create`
+    // (xdg_toplevel::set_minimized only takes effect after mapping), and sized
+    // windows cannot pass `state: "minimized"` during creation. Follow up with
+    // `windows.update` whenever the window is not already minimized or on Linux.
+    if (
+      minimized &&
+      typeof chrome.windows.update === "function" &&
+      (Boolean(opts.size) || isLinux || win.state !== "minimized")
+    ) {
       try {
         await chrome.windows.update(win.id, { state: "minimized" });
       } catch (err) {

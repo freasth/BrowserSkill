@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AGENT_WINDOW_HOME, chromeAgentWindowApi } from "../agent-window";
+import {
+  AGENT_WINDOW_HOME,
+  chromeAgentWindowApi,
+  isAgentWindowHomeUrl,
+  LINUX_AGENT_WINDOW_HOME,
+  LINUX_AGENT_WINDOW_TITLE_MARKER,
+} from "../agent-window";
 
 describe("chromeAgentWindowApi.ensureActiveTab", () => {
   const query = vi.fn();
@@ -243,7 +249,7 @@ describe("chromeAgentWindowApi.create", () => {
     });
     expect(tabCreate).toHaveBeenCalledWith({
       windowId: 10,
-      url: AGENT_WINDOW_HOME,
+      url: LINUX_AGENT_WINDOW_HOME,
       active: false,
     });
     expect(create).toHaveBeenCalledWith({
@@ -344,7 +350,7 @@ describe("chromeAgentWindowApi.create", () => {
       // Session B must seed in user window 10 (never Session A's Agent Window 100).
       expect(tabCreate).toHaveBeenNthCalledWith(2, {
         windowId: 10,
-        url: AGENT_WINDOW_HOME,
+        url: LINUX_AGENT_WINDOW_HOME,
         active: false,
       });
 
@@ -363,7 +369,7 @@ describe("chromeAgentWindowApi.create", () => {
         type: "normal",
         focused: false,
         incognito: false,
-        url: AGENT_WINDOW_HOME,
+        url: LINUX_AGENT_WINDOW_HOME,
       });
       expect(tabMove).not.toHaveBeenCalled();
 
@@ -404,12 +410,81 @@ describe("chromeAgentWindowApi.create", () => {
       await Promise.all([manager.start("concurrent-a"), manager.start("concurrent-b")]);
       expect(tabCreate).toHaveBeenNthCalledWith(2, {
         windowId: 10,
-        url: AGENT_WINDOW_HOME,
+        url: LINUX_AGENT_WINDOW_HOME,
         active: false,
       });
       expect(tabMove).not.toHaveBeenCalled();
     } finally {
       routing.dispose();
     }
+  });
+
+  it("follows up with windows.update(minimized) on Linux/Wayland even for unsized windows", async () => {
+    const update = vi.fn().mockResolvedValue({ id: 100, state: "minimized" });
+    const remove = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("chrome", {
+      windows: { create, update, remove },
+      runtime: { getPlatformInfo: vi.fn().mockResolvedValue({ os: "linux" }) },
+      extension: { isAllowedIncognitoAccess },
+    });
+    create.mockResolvedValueOnce({ id: 100, state: "normal" });
+
+    await chromeAgentWindowApi.create(AGENT_WINDOW_HOME, { minimized: true });
+
+    expect(create).toHaveBeenCalledWith({
+      type: "normal",
+      focused: false,
+      state: "minimized",
+      incognito: false,
+      url: LINUX_AGENT_WINDOW_HOME,
+    });
+    expect(update).toHaveBeenCalledWith(100, { state: "minimized" });
+    expect(remove).not.toHaveBeenCalled();
+
+    // Even if Chromium optimistically reports minimized on Wayland, Linux still
+    // sends a post-map windows.update so xdg_toplevel::set_minimized takes effect.
+    update.mockClear();
+    create.mockResolvedValueOnce({ id: 101, state: "minimized" });
+    await chromeAgentWindowApi.create(AGENT_WINDOW_HOME, { minimized: true });
+    expect(update).toHaveBeenCalledWith(101, { state: "minimized" });
+  });
+
+  it("only follows up unsized minimization on non-Linux when create did not minimize", async () => {
+    const update = vi.fn().mockResolvedValue({ id: 100, state: "minimized" });
+    const remove = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("chrome", {
+      windows: { create, update, remove },
+      runtime: { getPlatformInfo: vi.fn().mockResolvedValue({ os: "mac" }) },
+      extension: { isAllowedIncognitoAccess },
+    });
+
+    create.mockResolvedValueOnce({ id: 100, state: "minimized" });
+    await chromeAgentWindowApi.create(AGENT_WINDOW_HOME, { minimized: true });
+    expect(update).not.toHaveBeenCalled();
+
+    create.mockResolvedValueOnce({ id: 101, state: "normal" });
+    await chromeAgentWindowApi.create(AGENT_WINDOW_HOME, { minimized: true });
+    expect(update).toHaveBeenCalledWith(101, { state: "minimized" });
+  });
+
+  it("keeps focused Linux Agent Windows on about:blank so background WM rules do not match them", async () => {
+    vi.stubGlobal("chrome", {
+      windows: { create },
+      runtime: { getPlatformInfo: vi.fn().mockResolvedValue({ os: "linux" }) },
+      extension: { isAllowedIncognitoAccess },
+    });
+
+    await chromeAgentWindowApi.create(AGENT_WINDOW_HOME, { focused: true });
+
+    expect(create).toHaveBeenCalledWith({
+      type: "normal",
+      focused: true,
+      incognito: false,
+      url: AGENT_WINDOW_HOME,
+    });
+    expect(LINUX_AGENT_WINDOW_HOME).toContain(LINUX_AGENT_WINDOW_TITLE_MARKER);
+    expect(isAgentWindowHomeUrl(AGENT_WINDOW_HOME)).toBe(true);
+    expect(isAgentWindowHomeUrl(LINUX_AGENT_WINDOW_HOME)).toBe(true);
+    expect(isAgentWindowHomeUrl("https://example.com")).toBe(false);
   });
 });
